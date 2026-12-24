@@ -109,7 +109,11 @@ const BLADE_VS = `
 `;
 
 const BLADE_FS = `
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
   precision highp float;
+  #else
+  precision mediump float;
+  #endif
 
   varying vec3 vWorldPos;
   varying vec3 vNormal;
@@ -126,6 +130,11 @@ const BLADE_FS = `
   uniform float uTime;
   uniform float uWaterLevelY;
   uniform vec3 uWaterTint;
+
+  // Safe power avoiding undefined GLSL ES 1.00 pow(x <= 0.0, y) -> NaN on Metal/D3D11 GPUs
+  float safePow(float x, float y) {
+    return x <= 0.0 ? 0.0 : pow(max(x, 1e-5), y);
+  }
 
   // Deterministic procedural hash for hada (鍛え肌) & nie (沸) crystalline sparkle
   float hash(vec2 p) {
@@ -145,10 +154,10 @@ const BLADE_FS = `
   vec3 blackbody(float T) {
     if (T < 470.0) return vec3(0.0);
     float t = clamp((T - 470.0) / 480.0, 0.0, 1.0);
-    float r = clamp(pow(t * 1.48, 0.72), 0.0, 1.0);
-    float g = clamp(pow(max(0.0, (t - 0.27) / 0.73), 1.55) * 0.94, 0.0, 1.0);
-    float b = clamp(pow(max(0.0, (t - 0.60) / 0.40), 2.2) * 0.72, 0.0, 1.0);
-    float inten = pow(t, 1.12) * 1.55;
+    float r = clamp(safePow(t * 1.48, 0.72), 0.0, 1.0);
+    float g = clamp(safePow((t - 0.27) / 0.73, 1.55) * 0.94, 0.0, 1.0);
+    float b = clamp(safePow((t - 0.60) / 0.40, 2.2) * 0.72, 0.0, 1.0);
+    float inten = safePow(t, 1.12) * 1.55;
     return vec3(r, g, b) * inten;
   }
 
@@ -219,7 +228,7 @@ const BLADE_FS = `
     if (isTang > 0.5) {
       float grain = noise(vUV * vec2(45.0, 12.0)) * 0.08;
       vec3 baseTang = vec3(0.14, 0.13, 0.12) + grain;
-      float specT = pow(max(dot(N, H1), 0.0), 18.0) * 0.18;
+      float specT = safePow(dot(N, H1), 18.0) * 0.18;
       vec3 col = baseTang * (0.38 + 0.62 * diff1 + diff2) + vec3(specT);
       gl_FragColor = vec4(col, 1.0);
       return;
@@ -239,7 +248,7 @@ const BLADE_FS = `
       float clayTex = noise(vUV * vec2(60.0, 18.0)) * 0.12;
       vec3 clayCol = vec3(0.46, 0.41, 0.34) + clayTex;
       vec3 unpolishedBase = mix(forgedSteel, clayCol, clayMask * 0.88);
-      float unpolSpec = pow(max(dot(N, H1), 0.0), 24.0) * mix(0.28, 0.04, clayMask);
+      float unpolSpec = safePow(dot(N, H1), 24.0) * mix(0.28, 0.04, clayMask);
       vec3 unpolLit = unpolishedBase * (0.32 + 0.68 * diff1 + diff2) + vec3(unpolSpec);
 
       // Add physical blackbody thermal emission (dimmed where thick clay insulates)
@@ -255,36 +264,30 @@ const BLADE_FS = `
       }
 
       // 2. Polished Japanese Sword (研ぎ上がり) — Anisotropic Ji-Hada, Hamon/Nioi-guchi, Nie & Utsuri
-      // Mokume/Itame hada (wood-grain folded tamahagane texture)
       float hada1 = noise(vec2(vUV.x * 55.0 + sin(vUV.y * 28.0) * 1.4, vUV.y * 34.0));
       float hada2 = noise(vec2(vUV.x * 160.0, vUV.y * 90.0));
       float hada = (hada1 * 0.65 + hada2 * 0.35 - 0.5) * 0.11;
 
-      // Mirror-like dark grey-blue steel ji (地鉄) vs frosted silver-white yakiba (刃文)
       float hamonMask = smoothstep(0.32, 0.68, fM);
-      float nioiBand = exp(-pow((fM - 0.50) / 0.17, 2.0));
-      float sparkle = pow(hash(floor(vUV * vec2(260.0, 95.0))), 10.0) * nie * (0.4 + 0.6 * diff1);
+      float dNioi = (fM - 0.50) / 0.17;
+      float nioiBand = exp(-(dNioi * dNioi));
+      float sparkle = safePow(hash(floor(vUV * vec2(260.0, 95.0))), 10.0) * nie * (0.4 + 0.6 * diff1);
 
-      // Shinogi-ji (above v=0.68) is burnished mirror-bright (migaki) in traditional polish!
       float shinogiMirror = smoothstep(0.66, 0.70, vUV.y);
 
       vec3 jiColor = vec3(0.30, 0.33, 0.38) + hada;
       vec3 yakibaColor = vec3(0.76, 0.79, 0.83) + hada * 0.4;
       vec3 polAlbedo = mix(jiColor, yakibaColor, hamonMask * 0.86);
 
-      // Nioi-guchi bright misty border
       polAlbedo += vec3(0.24, 0.25, 0.27) * nioiBand * 0.72;
-      // Utsuri (映り): soft ethereal smoky white-silver band along mid-ji
       float utsBand = utsuri * (1.0 - hamonMask) * (1.0 - shinogiMirror * 0.75) * smoothstep(0.18, 0.35, vUV.y);
       polAlbedo += vec3(0.18, 0.20, 0.23) * utsBand * 0.78;
-      // Burnished mirror shinogi-ji
       polAlbedo = mix(polAlbedo, vec3(0.56, 0.59, 0.64), shinogiMirror * 0.52);
 
-      // Metallic specular & Fresnel rim reflection
-      float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+      float fresnel = safePow(1.0 - max(dot(N, V), 0.0), 3.2);
       float specPower = mix(64.0, 18.0, hamonMask * 0.75);
-      float specMain = pow(max(dot(N, H1), 0.0), specPower) * mix(0.88, 0.38, hamonMask * 0.7);
-      float specFill = pow(max(dot(N, H2), 0.0), 32.0) * 0.28;
+      float specMain = safePow(dot(N, H1), specPower) * mix(0.88, 0.38, hamonMask * 0.7);
+      float specFill = safePow(dot(N, H2), 32.0) * 0.28;
       vec3 envReflect = mix(vec3(0.14, 0.16, 0.20), vec3(0.78, 0.82, 0.88), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
 
       vec3 polLit = polAlbedo * (0.36 + 0.58 * diff1 + diff2)
@@ -294,7 +297,6 @@ const BLADE_FS = `
 
       finalCol = mix(unpolLit, polLit, polish);
 
-      // Subtle underwater color absorption when submerged & unpolished
       if (inWater > 0.5 && polish < 0.85) {
         finalCol = mix(finalCol, finalCol * (0.65 + uWaterTint * 1.15) + uWaterTint * 0.10, (1.0 - polish) * 0.42);
       }
@@ -302,17 +304,16 @@ const BLADE_FS = `
       vec3 base = thermalMap(T);
       finalCol = base * (0.48 + 0.52 * diff1 + diff2) + blackbody(T) * 0.22;
     } else if (uViewMode == 2) {
-      // Microstructure phase blend
-      vec3 colA = vec3(0.96, 0.34, 0.16); // Austenite
-      vec3 colM = vec3(0.82, 0.96, 1.00); // Martensite
-      vec3 colB = vec3(0.95, 0.72, 0.22); // Bainite
-      vec3 colP = vec3(0.24, 0.42, 0.68); // Pearlite
+      vec3 colA = vec3(0.96, 0.34, 0.16);
+      vec3 colM = vec3(0.82, 0.96, 1.00);
+      vec3 colB = vec3(0.95, 0.72, 0.22);
+      vec3 colP = vec3(0.24, 0.42, 0.68);
       vec3 base = colA * fA + colM * fM + colB * fB + colP * fP;
-      float spec = pow(max(dot(N, H1), 0.0), 32.0) * 0.25;
+      float spec = safePow(dot(N, H1), 32.0) * 0.25;
       finalCol = base * (0.45 + 0.55 * diff1 + diff2) + vec3(spec);
     } else if (uViewMode == 3) {
       vec3 base = hrcMap(hrc);
-      finalCol = base * (0.46 + 0.54 * diff1 + diff2) + vec3(pow(max(dot(N, H1), 0.0), 28.0) * 0.18);
+      finalCol = base * (0.46 + 0.54 * diff1 + diff2) + vec3(safePow(dot(N, H1), 28.0) * 0.18);
     } else if (uViewMode == 4) {
       vec3 base = stressMap(sig);
       finalCol = base * (0.46 + 0.54 * diff1 + diff2);
@@ -321,14 +322,12 @@ const BLADE_FS = `
       finalCol = base * (0.48 + 0.52 * diff1 + diff2);
     }
 
-    // Slice inspection ring indicator (subtle amber hair-line at u = uSliceU)
     float dSlice = abs(vUV.x - uSliceU);
     if (dSlice < 0.0055) {
       float pulse = 0.75 + 0.25 * sin(uTime * 5.0);
       finalCol = mix(finalCol, vec3(0.98, 0.76, 0.24) * pulse, 0.82);
     }
 
-    // Hagire (刃切れ) crack highlight on cutting edge
     if (uHagireU >= 0.0 && vUV.y < 0.38) {
       float crackLine = abs((vUV.x - uHagireU) - sin(vUV.y * 32.0) * 0.004);
       if (crackLine < 0.0045) {
@@ -339,7 +338,6 @@ const BLADE_FS = `
       }
     }
 
-    // Gentle tone mapping
     finalCol = finalCol / (finalCol + vec3(0.88)) * 1.18;
     gl_FragColor = vec4(finalCol, 1.0);
   }
@@ -403,10 +401,12 @@ const PARTICLE_FS = `
 
 function compileShader(gl, type, src) {
   const sh = gl.createShader(type);
+  if (!sh) return null;
   gl.shaderSource(sh, src);
   gl.compileShader(sh);
   if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
     console.error('Shader compile error:', gl.getShaderInfoLog(sh));
+    gl.deleteShader(sh);
     return null;
   }
   return sh;
@@ -415,15 +415,34 @@ function compileShader(gl, type, src) {
 function createProgram(gl, vsSrc, fsSrc) {
   const vs = compileShader(gl, gl.VERTEX_SHADER, vsSrc);
   const fs = compileShader(gl, gl.FRAGMENT_SHADER, fsSrc);
+  if (!vs || !fs) return null;
   const prog = gl.createProgram();
+  if (!prog) return null;
   gl.attachShader(prog, vs);
   gl.attachShader(prog, fs);
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
     console.error('Program link error:', gl.getProgramInfoLog(prog));
+    gl.deleteProgram(prog);
     return null;
   }
   return prog;
+}
+
+function fillRoundRect(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+  ctx.fill();
 }
 
 // ============================================================
@@ -436,8 +455,15 @@ export class SwordRenderer3D {
     this.overlay = overlayCanvas;
     this.ctx2d = overlayCanvas ? overlayCanvas.getContext('2d') : null;
 
-    this.gl = canvas.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true })
-      || canvas.getContext('experimental-webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+    this._enabledAttribs = new Set();
+    this.glReady = false;
+
+    try {
+      this.gl = canvas.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true })
+        || canvas.getContext('experimental-webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+    } catch (e) {
+      this.gl = null;
+    }
 
     this.viewMode = 0; // 0=realistic, 1=temp, 2=phase, 3=hrc, 4=stress, 5=boiling
     this.polishFactor = 0.0;
@@ -462,6 +488,10 @@ export class SwordRenderer3D {
 
     if (this.gl) {
       this._initGL();
+      canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        this.glReady = false;
+      });
     }
     this._bindControls();
   }
@@ -471,6 +501,11 @@ export class SwordRenderer3D {
     this.bladeProg = createProgram(gl, BLADE_VS, BLADE_FS);
     this.simpleProg = createProgram(gl, SIMPLE_VS, SIMPLE_FS);
     this.partProg = createProgram(gl, PARTICLE_VS, PARTICLE_FS);
+
+    if (!this.bladeProg || !this.simpleProg || !this.partProg) {
+      this.glReady = false;
+      return;
+    }
 
     // Pre-allocate dynamic buffers
     this.bladeBuf = {
@@ -491,6 +526,27 @@ export class SwordRenderer3D {
       size: gl.createBuffer(),
       col: gl.createBuffer(),
     };
+    this.glReady = true;
+  }
+
+  _clearAttribs() {
+    const gl = this.gl;
+    if (!gl) return;
+    for (const loc of this._enabledAttribs) {
+      gl.disableVertexAttribArray(loc);
+    }
+    this._enabledAttribs.clear();
+  }
+
+  _bindAttrib(prog, name, buf, data, size) {
+    const gl = this.gl;
+    const loc = gl.getAttribLocation(prog, name);
+    if (loc < 0) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+    this._enabledAttribs.add(loc);
   }
 
   _bindControls() {
@@ -852,18 +908,10 @@ export class SwordRenderer3D {
   render(simList, viewStates, dt = 0.016) {
     this.resize();
     this.animTime += dt;
-    const gl = this.gl;
-    if (!gl) return;
 
     const w = this.canvas.width;
     const h = this.canvas.height;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    gl.viewport(0, 0, w, h);
-
-    // Rich dark forge / museum backdrop (optimal contrast for 800°C incandescence & steel specular)
-    gl.clearColor(0.055, 0.065, 0.085, 1.0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
 
     const aspect = w / h;
     const proj = mat4Perspective(36 * Math.PI / 180, aspect, 0.05, 12.0);
@@ -879,7 +927,6 @@ export class SwordRenderer3D {
     const waterLevelY = isCompare ? 0.13 : 0.085;
     const med = QUENCH_MEDIA[simList[0].params.medium] || QUENCH_MEDIA.water;
 
-    // 1. Build & draw blades
     const bladesInfo = [];
     for (let b = 0; b < simList.length; b++) {
       const sim = simList[b];
@@ -888,45 +935,54 @@ export class SwordRenderer3D {
       const zOff = isCompare ? (b === 0 ? 0.035 : -0.035) : 0.0;
       const geo = this._buildBladeGeometry(sim, vs, yOff, zOff);
       bladesInfo.push({ sim, viewState: vs, geo, yOffset: yOff, zOffset: zOff });
-      this._drawBladeMesh(geo, sim, vs, mvp, eye, waterLevelY, med.color);
     }
 
-    // 2. Draw Quench Tank (水舟) & Water Surface (translucent, only when unpolished or tank enabled)
     const showLiquid = this.showTank && this.polishFactor < 0.88;
+    this._updateParticles(dt, bladesInfo, waterLevelY);
+
+    if (!this.glReady || !this.gl || this.gl.isContextLost()) {
+      this._renderFallback2D(bladesInfo, mvp, w, h, dpr, waterLevelY, med.color, showLiquid, isCompare);
+      return;
+    }
+
+    const gl = this.gl;
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0.055, 0.065, 0.085, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+
+    // 1. Draw blades
+    for (const info of bladesInfo) {
+      this._drawBladeMesh(info.geo, info.sim, info.viewState, mvp, eye, waterLevelY, med.color);
+    }
+
+    // 2. Draw Quench Tank (水舟) & Water Surface
     if (showLiquid) {
       this._drawTankAndWater(mvp, waterLevelY, med.color, 1.0 - this.polishFactor, isCompare);
     }
 
-    // 3. Update & draw 3D boiling vapor & bubble particles
-    this._updateParticles(dt, bladesInfo, waterLevelY);
+    // 3. Draw 3D boiling vapor & bubble particles
     if (showLiquid) {
       this._drawParticles(mvp, dpr, waterLevelY);
     }
 
     // 4. Draw crisp 2D screen-space annotations on overlay canvas
-    this._drawOverlayHUD(bladesInfo, mvp, w, h, dpr);
+    this._drawOverlayHUD(bladesInfo, mvp, w, h, dpr, true);
   }
 
   _drawBladeMesh(geo, sim, vs, mvp, eye, waterLevelY, waterTint) {
     const gl = this.gl;
     const prog = this.bladeProg;
+    if (!prog) return;
+    this._clearAttribs();
     gl.useProgram(prog);
 
-    const bindAttr = (name, buf, data, size) => {
-      const loc = gl.getAttribLocation(prog, name);
-      if (loc < 0) return;
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
-    };
-
-    bindAttr('aPos', this.bladeBuf.pos, geo.pos, 3);
-    bindAttr('aNormal', this.bladeBuf.norm, geo.norm, 3);
-    bindAttr('aUV', this.bladeBuf.uv, geo.uv, 2);
-    bindAttr('aPhys1', this.bladeBuf.p1, geo.p1, 4);
-    bindAttr('aPhys2', this.bladeBuf.p2, geo.p2, 4);
-    bindAttr('aPhys3', this.bladeBuf.p3, geo.p3, 4);
+    this._bindAttrib(prog, 'aPos', this.bladeBuf.pos, geo.pos, 3);
+    this._bindAttrib(prog, 'aNormal', this.bladeBuf.norm, geo.norm, 3);
+    this._bindAttrib(prog, 'aUV', this.bladeBuf.uv, geo.uv, 2);
+    this._bindAttrib(prog, 'aPhys1', this.bladeBuf.p1, geo.p1, 4);
+    this._bindAttrib(prog, 'aPhys2', this.bladeBuf.p2, geo.p2, 4);
+    this._bindAttrib(prog, 'aPhys3', this.bladeBuf.p3, geo.p3, 4);
 
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.bladeBuf.idx);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geo.indices, gl.DYNAMIC_DRAW);
@@ -948,6 +1004,8 @@ export class SwordRenderer3D {
   _drawTankAndWater(mvp, waterY, tint, alphaScale, isCompare) {
     const gl = this.gl;
     const prog = this.simpleProg;
+    if (!prog) return;
+    this._clearAttribs();
     gl.useProgram(prog);
     gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uMVP'), false, mvp);
     gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), this.animTime);
@@ -960,7 +1018,6 @@ export class SwordRenderer3D {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
 
-    // Subtle dark wooden trough frame (wireframe outline + floor)
     const floorPos = new Float32Array([
       x0, yBot, z0, x1, yBot, z0, x1, yBot, z1,
       x0, yBot, z0, x1, yBot, z1, x0, yBot, z1,
@@ -971,17 +1028,13 @@ export class SwordRenderer3D {
     ]);
     this._drawSimpleTris(prog, floorPos, floorCol, 0.0);
 
-    // Translucent water volume front/back walls + animated top surface
     const wc = [tint[0], tint[1], tint[2], 0.22 * alphaScale];
     const wcTop = [tint[0] * 1.45 + 0.08, tint[1] * 1.45 + 0.12, tint[2] * 1.45 + 0.14, 0.28 * alphaScale];
     const waterPos = new Float32Array([
-      // Top surface
       x0, waterY, z0, x1, waterY, z0, x1, waterY, z1,
       x0, waterY, z0, x1, waterY, z1, x0, waterY, z1,
-      // Front glass face
       x0, yBot, z1, x1, yBot, z1, x1, waterY, z1,
       x0, yBot, z1, x1, waterY, z1, x0, waterY, z1,
-      // Back glass face
       x0, yBot, z0, x1, waterY, z0, x1, yBot, z0,
       x0, yBot, z0, x0, waterY, z0, x1, waterY, z0,
     ]);
@@ -992,7 +1045,6 @@ export class SwordRenderer3D {
     ]);
     this._drawSimpleTris(prog, waterPos, waterCol, 1.0);
 
-    // Subtle tank wireframe edges
     const edgePos = new Float32Array([
       x0, waterY, z0, x1, waterY, z0,
       x1, waterY, z0, x1, waterY, z1,
@@ -1010,16 +1062,8 @@ export class SwordRenderer3D {
     for (let i = 0; i < 20; i++) edgeCol.set(lc, i * 4);
 
     gl.uniform1f(gl.getUniformLocation(prog, 'uIsWater'), 0.0);
-    const pLoc = gl.getAttribLocation(prog, 'aPos');
-    const cLoc = gl.getAttribLocation(prog, 'aCol');
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.simpleBuf.pos);
-    gl.bufferData(gl.ARRAY_BUFFER, edgePos, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(pLoc);
-    gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.simpleBuf.col);
-    gl.bufferData(gl.ARRAY_BUFFER, edgeCol, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(cLoc);
-    gl.vertexAttribPointer(cLoc, 4, gl.FLOAT, false, 0, 0);
+    this._bindAttrib(prog, 'aPos', this.simpleBuf.pos, edgePos, 3);
+    this._bindAttrib(prog, 'aCol', this.simpleBuf.col, edgeCol, 4);
     gl.drawArrays(gl.LINES, 0, 20);
 
     gl.depthMask(true);
@@ -1029,21 +1073,15 @@ export class SwordRenderer3D {
   _drawSimpleTris(prog, posData, colData, isWater) {
     const gl = this.gl;
     gl.uniform1f(gl.getUniformLocation(prog, 'uIsWater'), isWater);
-    const pLoc = gl.getAttribLocation(prog, 'aPos');
-    const cLoc = gl.getAttribLocation(prog, 'aCol');
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.simpleBuf.pos);
-    gl.bufferData(gl.ARRAY_BUFFER, posData, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(pLoc);
-    gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.simpleBuf.col);
-    gl.bufferData(gl.ARRAY_BUFFER, colData, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(cLoc);
-    gl.vertexAttribPointer(cLoc, 4, gl.FLOAT, false, 0, 0);
+    this._bindAttrib(prog, 'aPos', this.simpleBuf.pos, posData, 3);
+    this._bindAttrib(prog, 'aCol', this.simpleBuf.col, colData, 4);
     gl.drawArrays(gl.TRIANGLES, 0, posData.length / 3);
   }
 
   _drawParticles(mvp, dpr, waterY) {
     const gl = this.gl;
+    const prog = this.partProg;
+    if (!prog) return;
     const active = this.particles.filter(p => p.active);
     if (active.length === 0) return;
 
@@ -1062,32 +1100,22 @@ export class SwordRenderer3D {
       size[i] = pt.size;
 
       if (pt.y > waterY) {
-        // Rising steam cloud above water
         col.set([0.86, 0.90, 0.96, fade * 0.24], i * 4);
       } else if (pt.kind === 3) {
-        // Film boiling vapor pocket
         col.set([0.78, 0.82, 0.98, fade * 0.28], i * 4);
       } else {
-        // Nucleate boiling crisp bubbles
         col.set([0.72, 0.94, 1.0, fade * 0.58], i * 4);
       }
     }
 
-    const prog = this.partProg;
+    this._clearAttribs();
     gl.useProgram(prog);
     gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uMVP'), false, mvp);
     gl.uniform1f(gl.getUniformLocation(prog, 'uDpr'), dpr);
 
-    const bind = (name, buf, data, sz) => {
-      const loc = gl.getAttribLocation(prog, name);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, 0, 0);
-    };
-    bind('aPos', this.partBuf.pos, pos, 3);
-    bind('aSize', this.partBuf.size, size, 1);
-    bind('aCol', this.partBuf.col, col, 4);
+    this._bindAttrib(prog, 'aPos', this.partBuf.pos, pos, 3);
+    this._bindAttrib(prog, 'aSize', this.partBuf.size, size, 1);
+    this._bindAttrib(prog, 'aCol', this.partBuf.col, col, 4);
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
@@ -1095,6 +1123,167 @@ export class SwordRenderer3D {
     gl.drawArrays(gl.POINTS, 0, n);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
+  }
+
+  /**
+   * Software 3D Canvas-2D Fallback Renderer (used automatically if WebGL is unavailable or lost)
+   */
+  _renderFallback2D(bladesInfo, mvp, w, h, dpr, waterY, tint, showLiquid, isCompare) {
+    const ctx = this.ctx2d;
+    if (!ctx) return;
+
+    ctx.fillStyle = '#0e1116';
+    ctx.fillRect(0, 0, w, h);
+
+    // Draw quench tank wireframe in 3D projection
+    if (showLiquid) {
+      const x0 = -0.58, x1 = 0.56, z0 = -0.17, z1 = 0.17;
+      const yBot = isCompare ? -0.19 : -0.13;
+      const corners = [
+        [x0, waterY, z0], [x1, waterY, z0], [x1, waterY, z1], [x0, waterY, z1],
+        [x0, yBot, z0], [x1, yBot, z0], [x1, yBot, z1], [x0, yBot, z1],
+      ].map((pt) => this._project(pt, mvp, w, h));
+
+      if (corners.every(Boolean)) {
+        const a = (1 - this.polishFactor) * 0.24;
+        ctx.fillStyle = `rgba(${Math.round(tint[0] * 255)},${Math.round(tint[1] * 255)},${Math.round(tint[2] * 255)},${a})`;
+        ctx.beginPath();
+        ctx.moveTo(corners[0][0], corners[0][1]);
+        ctx.lineTo(corners[1][0], corners[1][1]);
+        ctx.lineTo(corners[2][0], corners[2][1]);
+        ctx.lineTo(corners[3][0], corners[3][1]);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(148,163,184,${0.32 * (1 - this.polishFactor)})`;
+        ctx.lineWidth = dpr;
+        const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+        ctx.beginPath();
+        for (const [i, j] of edges) {
+          ctx.moveTo(corners[i][0], corners[i][1]);
+          ctx.lineTo(corners[j][0], corners[j][1]);
+        }
+        ctx.stroke();
+      }
+    }
+
+    // Helper: compute fallback RGB color for a blade cell
+    const cellColor = (T, fM, fB, fP, fA, hrc, sig, reg, clay, uts, u, v, sliceU) => {
+      if (Math.abs(u - sliceU) < 0.015) return 'rgb(245,185,58)';
+      let r = 80, g = 88, b = 98;
+      if (this.viewMode === 0) {
+        const pol = this.polishFactor * Math.max(0, Math.min(1, 1 - (T - 120) / 260));
+        // Blackbody glow
+        let gr = 0, gg = 0, gb = 0;
+        if (T >= 470) {
+          const t = Math.max(0, Math.min(1, (T - 470) / 480));
+          const inten = Math.pow(t, 1.1) * 255 / (1 + clay * 0.9);
+          gr = Math.min(255, Math.pow(t * 1.4, 0.72) * inten);
+          gg = Math.min(255, Math.pow(Math.max(0, (t - 0.27) / 0.73), 1.5) * inten * 0.92);
+          gb = Math.min(255, Math.pow(Math.max(0, (t - 0.60) / 0.40), 2.1) * inten * 0.65);
+        }
+        const clayM = Math.min(1, clay / 0.55) * (1 - pol);
+        const ur = (46 * (1 - clayM) + 128 * clayM) + gr;
+        const ug = (48 * (1 - clayM) + 112 * clayM) + gg;
+        const ub = (54 * (1 - clayM) + 92 * clayM) + gb;
+        const hamon = Math.max(0, Math.min(1, (fM - 0.30) / 0.40));
+        const shinogi = v > 0.68 ? 1 : 0;
+        let lum = 88 + hamon * 135 + uts * (1 - hamon) * 38;
+        if (shinogi) lum = lum * 0.65 + 150 * 0.35;
+        r = ur * (1 - pol) + lum * 0.96 * pol;
+        g = ug * (1 - pol) + lum * 0.98 * pol;
+        b = ub * (1 - pol) + lum * 1.04 * pol;
+      } else if (this.viewMode === 1) {
+        const t = Math.max(0, Math.min(1, (T - 20) / 880));
+        r = 35 + 220 * Math.pow(t, 0.7); g = 35 + 195 * Math.pow(t, 1.6); b = 95 + 110 * (1 - Math.abs(t - 0.3) * 2);
+      } else if (this.viewMode === 2) {
+        r = 210 * fM + 240 * fB + 62 * fP + 245 * fA;
+        g = 242 * fM + 184 * fB + 108 * fP + 88 * fA;
+        b = 255 * fM + 58 * fB + 174 * fP + 42 * fA;
+      } else if (this.viewMode === 3) {
+        const t = Math.max(0, Math.min(1, (hrc - 18) / 48));
+        r = 36 + 210 * t; g = 65 + 165 * t; b = 120 + 80 * (1 - t);
+      } else if (this.viewMode === 4) {
+        const t = Math.max(-1, Math.min(1, sig / 520));
+        r = t > 0 ? 64 + 185 * t : 64; g = 68 + 60 * Math.max(0, -t); b = t < 0 ? 64 + 180 * (-t) : 64;
+      } else {
+        if (reg > 2.5) { r = 194; g = 174; b = 245; }
+        else if (reg > 1.5) { r = 250; g = 168; b = 46; }
+        else if (reg > 0.5) { r = 36; g = 214; b = 235; }
+        else { r = 38; g = 92; b = 168; }
+      }
+      return `rgb(${Math.min(255, Math.max(0, Math.round(r)))},${Math.min(255, Math.max(0, Math.round(g)))},${Math.min(255, Math.max(0, Math.round(b)))})`;
+    };
+
+    // Draw each blade's front/facing side + tang using projected 3D mesh quads
+    for (const info of bladesInfo) {
+      const { sim, viewState, geo } = info;
+      const NX = sim.NX, NY = sim.NY;
+      const sliceU = sim.sliceIndex / (NX - 1);
+      const side = Math.cos(this.camYaw) >= 0 ? 0 : 1;
+      const vOff = side * NX * NY;
+
+      // Tang first
+      const tangNX = 6, tangNY = 4;
+      const tOff = NX * NY * 2 + side * tangNX * tangNY;
+      ctx.fillStyle = '#2b2826';
+      ctx.strokeStyle = '#2b2826';
+      ctx.lineWidth = 0.8;
+      for (let ix = 0; ix < tangNX - 1; ix++) {
+        for (let iy = 0; iy < tangNY - 1; iy++) {
+          const ids = [tOff + ix * tangNY + iy, tOff + (ix + 1) * tangNY + iy, tOff + (ix + 1) * tangNY + (iy + 1), tOff + ix * tangNY + (iy + 1)];
+          const pts = ids.map((k) => this._project([geo.pos[k * 3], geo.pos[k * 3 + 1], geo.pos[k * 3 + 2]], mvp, w, h));
+          if (pts.every(Boolean)) {
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], pts[0][1]); ctx.lineTo(pts[1][0], pts[1][1]);
+            ctx.lineTo(pts[2][0], pts[2][1]); ctx.lineTo(pts[3][0], pts[3][1]);
+            ctx.closePath(); ctx.fill(); ctx.stroke();
+          }
+        }
+      }
+
+      // Blade quads
+      for (let ix = 0; ix < NX - 1; ix++) {
+        const u = ix / (NX - 1);
+        for (let iy = 0; iy < NY - 1; iy++) {
+          const v = iy / (NY - 1);
+          const cIdx = ix * NY + iy;
+          const ids = [vOff + ix * NY + iy, vOff + (ix + 1) * NY + iy, vOff + (ix + 1) * NY + (iy + 1), vOff + ix * NY + (iy + 1)];
+          const pts = ids.map((k) => this._project([geo.pos[k * 3], geo.pos[k * 3 + 1], geo.pos[k * 3 + 2]], mvp, w, h));
+          if (!pts.every(Boolean)) continue;
+          const col = cellColor(
+            viewState.T[cIdx], viewState.fM[cIdx], viewState.fB[cIdx], viewState.fP[cIdx], viewState.fA[cIdx],
+            viewState.hrc[cIdx], viewState.stress[cIdx], viewState.regime[cIdx], sim.clay[cIdx],
+            viewState.utsuriIntensity[cIdx], u, v, sliceU
+          );
+          ctx.fillStyle = col;
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0], pts[0][1]); ctx.lineTo(pts[1][0], pts[1][1]);
+          ctx.lineTo(pts[2][0], pts[2][1]); ctx.lineTo(pts[3][0], pts[3][1]);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+        }
+      }
+    }
+
+    // Draw boiling bubbles in 2D fallback
+    if (showLiquid) {
+      for (const pt of this.particles) {
+        if (!pt.active) continue;
+        const p2 = this._project([pt.x, pt.y, pt.z], mvp, w, h);
+        if (!p2) continue;
+        const fade = Math.sin((pt.life / pt.maxLife) * Math.PI);
+        ctx.fillStyle = pt.y > waterY
+          ? `rgba(220,230,245,${fade * 0.25})`
+          : (pt.kind === 3 ? `rgba(198,208,250,${fade * 0.30})` : `rgba(184,240,255,${fade * 0.55})`);
+        ctx.beginPath();
+        ctx.arc(p2[0], p2[1], Math.max(1.5, pt.size * 0.32 * dpr), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    this._drawOverlayHUD(bladesInfo, mvp, w, h, dpr, false);
   }
 
   _project(pt, mvp, w, h) {
@@ -1106,10 +1295,10 @@ export class SwordRenderer3D {
     return [(cx / cw * 0.5 + 0.5) * w, (1.0 - (cy / cw * 0.5 + 0.5)) * h];
   }
 
-  _drawOverlayHUD(bladesInfo, mvp, w, h, dpr) {
+  _drawOverlayHUD(bladesInfo, mvp, w, h, dpr, shouldClear = true) {
     const ctx = this.ctx2d;
     if (!ctx) return;
-    ctx.clearRect(0, 0, w, h);
+    if (shouldClear) ctx.clearRect(0, 0, w, h);
     ctx.save();
     ctx.font = `600 ${11 * dpr}px system-ui, -apple-system, sans-serif`;
 
@@ -1117,7 +1306,6 @@ export class SwordRenderer3D {
     bladesInfo.forEach((info, bIdx) => {
       const { sim, viewState, geo } = info;
 
-      // Label each blade in compare mode
       if (isCompare) {
         const pMoto = this._project([geo.motoPos[0] - 0.08, geo.motoPos[1] + 0.055, geo.motoPos[2]], mvp, w, h);
         if (pMoto) {
@@ -1125,16 +1313,13 @@ export class SwordRenderer3D {
           const badgeCol = bIdx === 0 ? 'rgba(234, 88, 12, 0.85)' : 'rgba(14, 165, 233, 0.85)';
           const tw = ctx.measureText(label).width + 14 * dpr;
           ctx.fillStyle = badgeCol;
-          ctx.beginPath();
-          ctx.roundRect(pMoto[0] - tw * 0.5, pMoto[1] - 11 * dpr, tw, 20 * dpr, 4 * dpr);
-          ctx.fill();
+          fillRoundRect(ctx, pMoto[0] - tw * 0.5, pMoto[1] - 11 * dpr, tw, 20 * dpr, 4 * dpr);
           ctx.fillStyle = '#ffffff';
           ctx.textAlign = 'center';
           ctx.fillText(label, pMoto[0], pMoto[1] + 3 * dpr);
         }
       }
 
-      // Slice position marker label (primary blade)
       if (bIdx === 0) {
         const pSlice = this._project([geo.slicePos[0], geo.slicePos[1] + 0.055, geo.slicePos[2]], mvp, w, h);
         if (pSlice) {
@@ -1144,7 +1329,6 @@ export class SwordRenderer3D {
         }
       }
 
-      // Hagire crack callout!
       if (viewState.hagireOccurred && viewState.hagireLocationU >= 0) {
         const ixCrack = Math.min(sim.NX - 1, Math.max(0, Math.round(viewState.hagireLocationU * (sim.NX - 1))));
         const pCrack = this._project([geo.rotCX[ixCrack], geo.rotCY[ixCrack] - 0.05, info.zOffset], mvp, w, h);
@@ -1152,9 +1336,7 @@ export class SwordRenderer3D {
           const msg = '⚠ 刃切れ発生';
           const tw = ctx.measureText(msg).width + 14 * dpr;
           ctx.fillStyle = 'rgba(220, 38, 38, 0.92)';
-          ctx.beginPath();
-          ctx.roundRect(pCrack[0] - tw * 0.5, pCrack[1] + 4 * dpr, tw, 20 * dpr, 4 * dpr);
-          ctx.fill();
+          fillRoundRect(ctx, pCrack[0] - tw * 0.5, pCrack[1] + 4 * dpr, tw, 20 * dpr, 4 * dpr);
           ctx.fillStyle = '#fff';
           ctx.textAlign = 'center';
           ctx.fillText(msg, pCrack[0], pCrack[1] + 18 * dpr);
@@ -1162,7 +1344,6 @@ export class SwordRenderer3D {
       }
     });
 
-    // Subtle color legend bar in bottom-right of 3D viewport when in scientific colormap mode
     if (this.viewMode !== 0) {
       this._drawLegend(ctx, w, h, dpr);
     }
@@ -1178,9 +1359,7 @@ export class SwordRenderer3D {
     const y = h - bh - 26 * dpr;
 
     ctx.fillStyle = 'rgba(12, 16, 24, 0.72)';
-    ctx.beginPath();
-    ctx.roundRect(x - 10 * dpr, y - 22 * dpr, bw + 20 * dpr, 44 * dpr, 6 * dpr);
-    ctx.fill();
+    fillRoundRect(ctx, x - 10 * dpr, y - 22 * dpr, bw + 20 * dpr, 44 * dpr, 6 * dpr);
 
     ctx.fillStyle = '#e2e8f0';
     ctx.textAlign = 'left';
