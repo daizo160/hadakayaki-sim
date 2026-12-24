@@ -290,41 +290,59 @@
           <!-- Param Tab 3: Blade Geometry -->
           <div data-ptab-panel="geometry" class="param-group hidden">
             <div class="field">
-              <label for="param-tsukurikomi" class="field-label">造込み（断面形状）</label>
+              <label for="param-tsukurikomi" class="field-label">造込み（断面形状・太刀姿）</label>
               <select id="param-tsukurikomi" class="ctrl-select w-full"></select>
-              <p class="field-help">裸焼きでは断面肉厚の変化率がそのまま刃文幅と反りに直結します</p>
+              <p class="field-help">踏ん張り・腰反りを持つ太刀姿。裸焼きでは断面肉厚の変化率が刃文幅と反りに直結します</p>
             </div>
 
             <div class="field">
               <div class="field-head">
                 <label for="param-length" class="field-label">刃長（長さ）</label>
-                <span id="val-length" class="field-val">70 cm</span>
+                <span id="val-length" class="field-val">75 cm</span>
               </div>
-              <input id="param-length" type="range" min="30" max="85" step="2" value="70" class="w-full" />
+              <input id="param-length" type="range" min="30" max="90" step="1" value="75" class="w-full" />
+            </div>
+
+            <div class="two-col">
+              <div class="field">
+                <div class="field-head">
+                  <label for="param-width" class="field-label">元幅</label>
+                  <span id="val-width" class="field-val">35 mm</span>
+                </div>
+                <input id="param-width" type="range" min="24" max="42" step="1" value="35" class="w-full" />
+              </div>
+              <div class="field">
+                <div class="field-head">
+                  <label for="param-saki-width" class="field-label">先幅</label>
+                  <span id="val-saki-width" class="field-val">24 mm</span>
+                </div>
+                <input id="param-saki-width" type="range" min="16" max="34" step="1" value="24" class="w-full" />
+              </div>
+            </div>
+
+            <div class="two-col">
+              <div class="field">
+                <div class="field-head">
+                  <label for="param-thickness" class="field-label">元重ね</label>
+                  <span id="val-thickness" class="field-val">7.0 mm</span>
+                </div>
+                <input id="param-thickness" type="range" min="5.0" max="9.5" step="0.2" value="7.0" class="w-full" />
+              </div>
+              <div class="field">
+                <div class="field-head">
+                  <label for="param-saki-thickness" class="field-label">先重ね</label>
+                  <span id="val-saki-thickness" class="field-val">5.0 mm</span>
+                </div>
+                <input id="param-saki-thickness" type="range" min="3.0" max="7.5" step="0.2" value="5.0" class="w-full" />
+              </div>
             </div>
 
             <div class="field">
               <div class="field-head">
-                <label for="param-width" class="field-label">元幅（身幅）</label>
-                <span id="val-width" class="field-val">31 mm</span>
+                <label for="param-init-sori" class="field-label">焼入れ前反り（太刀・腰反り）</label>
+                <span id="val-init-sori" class="field-val">10.0 mm</span>
               </div>
-              <input id="param-width" type="range" min="24" max="36" step="1" value="31" class="w-full" />
-            </div>
-
-            <div class="field">
-              <div class="field-head">
-                <label for="param-thickness" class="field-label">元重ね（棟の厚み）</label>
-                <span id="val-thickness" class="field-val">7.2 mm</span>
-              </div>
-              <input id="param-thickness" type="range" min="5.0" max="9.5" step="0.2" value="7.2" class="w-full" />
-            </div>
-
-            <div class="field">
-              <div class="field-head">
-                <label for="param-init-sori" class="field-label">焼入れ前反り（火造り反り）</label>
-                <span id="val-init-sori" class="field-val">6.0 mm</span>
-              </div>
-              <input id="param-init-sori" type="range" min="0" max="15" step="0.5" value="6.0" class="w-full" />
+              <input id="param-init-sori" type="range" min="0" max="22" step="0.5" value="10.0" class="w-full" />
             </div>
           </div>
 

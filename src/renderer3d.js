@@ -561,10 +561,10 @@ export class SwordRenderer3D {
     const NX = sim.NX;
     const NY = sim.NY;
 
-    // Normalize visual scale: 70cm blade -> ~0.82 scene units long; amplify thickness/width slightly for crisp 3D legibility
-    const L = (p.lengthCm / 70.0) * 0.80;
-    const W0 = (p.widthMm / 31.0) * 0.068;
-    const H0 = (p.thicknessMm / 7.2) * 0.017;
+    // Normalize visual scale: 75cm Tachi blade -> ~0.84 scene units long; crisp 3D proportions for 35mm moto-haba & 7.0mm kasane
+    const L = (p.lengthCm / 75.0) * 0.84;
+    const W0 = (p.widthMm / 35.0) * 0.072;
+    const H0 = (p.thicknessMm / 7.0) * 0.017;
 
     // Integrate real-time curvature kappa(x) along blade length to get centerline (cx[ix], cy[ix], theta[ix])
     const cx = new Float32Array(NX);
@@ -576,8 +576,8 @@ export class SwordRenderer3D {
     const dxPhys = Lphys / (NX - 1);
     const dxVis = L / (NX - 1);
 
-    // Visual sori exaggeration (1.8x) so subtle 逆反り (-12mm) -> 正反り (+16mm) is unmistakably clear in 3D
-    const soriScale = 1.85;
+    // Visual sori exaggeration (1.65x) so Tachi koshi-zori & 逆反り -> 正反り transitions are unmistakably clear in 3D
+    const soriScale = 1.65;
     let theta = 0;
     cx[0] = 0; cy[0] = 0; tangAngle[0] = 0;
     for (let ix = 1; ix < NX; ix++) {
@@ -634,8 +634,8 @@ export class SwordRenderer3D {
 
       for (let ix = 0; ix < NX; ix++) {
         const u = ix / (NX - 1);
-        const wLocal = W0 * bladeWidthRatio(u);
-        const hMax = H0 * bladeThicknessRatio(u);
+        const wLocal = W0 * bladeWidthRatio(u, p);
+        const hMax = H0 * bladeThicknessRatio(u, p);
         const nxDir = -Math.sin(rotAngle[ix]); // vector pointing from edge toward spine
         const nyDir = Math.cos(rotAngle[ix]);
 
@@ -690,29 +690,38 @@ export class SwordRenderer3D {
       }
     }
 
-    // Fill Nakago (tang) vertices extending backward from ix=0
-    const tangLen = L * 0.24;
-    const baseA = rotAngle[0];
-    const txDir = -Math.cos(baseA);
-    const tyDir = -Math.sin(baseA);
-    const nx0 = -Math.sin(baseA);
-    const ny0 = Math.cos(baseA);
+    // Fill curved Tachi Nakago (太刀茎) extending gracefully backward along koshi-zori curve
+    const tangLen = L * 0.25;
+    const tangStep = tangLen / (tangNX - 1);
+    const tangKappa = Math.max(0.18, viewState.kappa[0] * 0.55) * soriScale * (Lphys / L);
+    const tangCX = new Float32Array(tangNX);
+    const tangCY = new Float32Array(tangNX);
+    const tangA = new Float32Array(tangNX);
+    tangCX[0] = rotCX[0];
+    tangCY[0] = rotCY[0];
+    tangA[0] = rotAngle[0];
+    for (let ix = 1; ix < tangNX; ix++) {
+      tangA[ix] = tangA[ix - 1] - tangKappa * tangStep;
+      const midA = 0.5 * (tangA[ix - 1] + tangA[ix]);
+      tangCX[ix] = tangCX[ix - 1] - Math.cos(midA) * tangStep;
+      tangCY[ix] = tangCY[ix - 1] - Math.sin(midA) * tangStep;
+    }
 
     for (let s = 0; s < 2; s++) {
       const sign = s === 0 ? 1.0 : -1.0;
       const vOffset = bladeVertsPerSide * 2 + s * tangVertsPerSide;
       for (let ix = 0; ix < tangNX; ix++) {
         const tu = ix / (tangNX - 1);
-        const wT = W0 * 0.72 * (1.0 - 0.38 * tu);
-        const hT = H0 * 0.78 * (1.0 - 0.25 * tu);
-        const bx = rotCX[0] + txDir * (tu * tangLen);
-        const by = rotCY[0] + tyDir * (tu * tangLen);
+        const wT = W0 * 0.74 * (1.0 - 0.42 * tu);
+        const hT = H0 * 0.80 * (1.0 - 0.28 * tu);
+        const nxT = -Math.sin(tangA[ix]);
+        const nyT = Math.cos(tangA[ix]);
         for (let iy = 0; iy < tangNY; iy++) {
           const tv = iy / (tangNY - 1);
           const vIdx = vOffset + ix * tangNY + iy;
           const wOff = (tv - 0.45) * wT;
-          pos[vIdx * 3 + 0] = bx + nx0 * wOff;
-          pos[vIdx * 3 + 1] = by + ny0 * wOff;
+          pos[vIdx * 3 + 0] = tangCX[ix] + nxT * wOff;
+          pos[vIdx * 3 + 1] = tangCY[ix] + nyT * wOff;
           pos[vIdx * 3 + 2] = zOffset + sign * (hT * 0.5);
           norm[vIdx * 3 + 0] = 0;
           norm[vIdx * 3 + 1] = 0;

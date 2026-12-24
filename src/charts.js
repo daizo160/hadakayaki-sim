@@ -322,8 +322,8 @@ export function drawHamonStrip(canvas, sim, viewState, compareSim = null, compar
       const u1 = (ix + 1) / (NX - 1);
       const x0 = padX + u0 * usableW;
       const x1 = padX + u1 * usableW;
-      const wRat0 = bladeWidthRatio(u0);
-      const wRat1 = bladeWidthRatio(u1);
+      const wRat0 = bladeWidthRatio(u0, s.params);
+      const wRat1 = bladeWidthRatio(u1, s.params);
 
       for (let iy = 0; iy < NY - 1; iy++) {
         const v0 = iy / (NY - 1);
@@ -375,7 +375,7 @@ export function drawHamonStrip(canvas, sim, viewState, compareSim = null, compar
       for (let ix = 0; ix < NX; ix++) {
         const u = ix / (NX - 1);
         const x = padX + u * usableW;
-        const y = topY + (1 - 0.68) * stripH * bladeWidthRatio(u);
+        const y = topY + (1 - 0.68) * stripH * bladeWidthRatio(u, s.params);
         if (ix === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
       ctx.stroke();
@@ -395,7 +395,7 @@ export function drawHamonStrip(canvas, sim, viewState, compareSim = null, compar
     // Hagire crack indicator
     if (vs.hagireOccurred && vs.hagireLocationU >= 0) {
       const cxCrack = padX + vs.hagireLocationU * usableW;
-      const wRat = bladeWidthRatio(vs.hagireLocationU);
+      const wRat = bladeWidthRatio(vs.hagireLocationU, s.params);
       const yEdge = topY + stripH * wRat;
       ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 2.2;

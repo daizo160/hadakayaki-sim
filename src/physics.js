@@ -157,12 +157,14 @@ export const DEFAULT_PARAMS = {
   clayEdgeMm: 0.22,        // mm (0.08 - 0.6)
   hamonPattern: 'gunome',
 
-  // Blade Geometry
+  // Blade Geometry (75cm 太刀姿・鎬造り)
   tsukurikomi: 'shinogi',
-  lengthCm: 70,            // cm (30 - 85)
-  widthMm: 31,             // moto-haba mm (24 - 36)
-  thicknessMm: 7.2,        // moto-kasane mm (5.0 - 9.5)
-  initialSoriMm: 6.0,      // pre-quench sori mm (0 - 15)
+  lengthCm: 75,            // cm (30 - 90)
+  widthMm: 35,             // moto-haba mm (24 - 40) = 3.5 cm
+  sakiWidthMm: 24,         // saki-haba mm (16 - 32) = 2.4 cm
+  thicknessMm: 7.0,        // moto-kasane mm (5.0 - 9.5)
+  sakiThicknessMm: 5.0,    // saki-kasane mm (3.0 - 7.5)
+  initialSoriMm: 10.0,     // pre-quench koshi-zori mm (0 - 22)
 
   // Steel & Metallurgy
   structure: 'kobuse',
@@ -174,8 +176,8 @@ export const DEFAULT_PARAMS = {
 export const PRESETS = [
   {
     id: 'pure_hadakayaki_water',
-    name: '純裸焼き・水焼入れ（標準玉鋼）',
-    desc: '焼刃土を一切使わず25℃の水へ投入。刃先の薄さによる自然な冷却差で刃文が生まれる一方、強い引張応力と刃切れリスクが発生する。',
+    name: '純裸焼き・水焼入れ（太刀・標準玉鋼）',
+    desc: '刃長75cm・元幅35mm・先幅24mmの鎬造り太刀を焼刃土なしで25℃の水へ投入。踏ん張り・肉厚差による自然な冷却差で刃文が生まれる一方、強い引張応力と刃切れリスクが発生する。',
     compareMode: false,
     params: {
       ...DEFAULT_PARAMS,
@@ -271,10 +273,12 @@ export const PRESETS = [
       bathTemp: 32,
       agitation: 0.2,
       tsukurikomi: 'kiriha',
-      lengthCm: 68,
-      widthMm: 30,
-      thicknessMm: 7.8,
-      initialSoriMm: 1.5,
+      lengthCm: 75,
+      widthMm: 35,
+      sakiWidthMm: 24,
+      thicknessMm: 7.0,
+      sakiThicknessMm: 5.0,
+      initialSoriMm: 4.0,
       structure: 'kobuse',
       carbonEdge: 0.70,
       carbonCore: 0.22,
@@ -284,7 +288,7 @@ export const PRESETS = [
   {
     id: 'compare_bare_vs_clay',
     name: '裸焼き vs 土置き 同時比較',
-    desc: '同一の刀身・水温条件で「裸焼き」と「焼刃土あり（土置き）」を同時シミュレーション。蒸気膜崩壊・刃文境界・反り変化の決定的違いを比較。',
+    desc: '同一の太刀（刃長75cm・元幅35mm・先幅24mm）・水温条件で「裸焼き」と「焼刃土あり（土置き）」を同時シミュレーション。蒸気膜崩壊・刃文境界・反り変化の決定的違いを比較。',
     compareMode: true,
     params: {
       ...DEFAULT_PARAMS,
@@ -308,30 +312,51 @@ export const PRESETS = [
 ];
 
 // ============================================================
-// Blade Geometry Helpers
+// Blade Geometry Helpers (太刀姿・踏ん張り・先幅/先重ね対応)
 // ============================================================
 
 /**
- * Longitudinal blade width ratio w(u) where u in [0, 1] (0 = habaki/moto, 1 = kissaki tip)
+ * Longitudinal blade width ratio w(u) where u in [0, 1] (0 = habaki/moto, 1 = kissaki tip).
+ * Models authentic Tachi fumbari (踏ん張り: graceful flare near moto tapering to sakiWidthMm at yokote,
+ * followed by a refined ko/chu-kissaki fukura curve).
  */
-export function bladeWidthRatio(u) {
-  // Subtle fumbari taper from 1.0 at moto to 0.72 at yokote (u=0.86), then kissaki fukura curve to tip
-  if (u <= 0.86) {
-    return 1.0 - 0.28 * Math.pow(u / 0.86, 1.15);
+export function bladeWidthRatio(u, params = DEFAULT_PARAMS) {
+  const moto = params?.widthMm ?? 35;
+  const saki = Math.min(moto * 0.98, Math.max(moto * 0.42, params?.sakiWidthMm ?? 24));
+  const sakiRatio = saki / moto;
+  const uYokote = 0.90; // Elegant Tachi kissaki (~10% of nagasa)
+
+  if (u <= uYokote) {
+    // Authentic fumbari curve (exponent 0.78 gives pronounced graceful taper from wide moto-haba)
+    return 1.0 - (1.0 - sakiRatio) * Math.pow(u / uYokote, 0.78);
   }
-  const t = (u - 0.86) / 0.14; // 0 -> 1 inside kissaki
-  return 0.72 * Math.sqrt(Math.max(0.002, 1.0 - t * t * 0.995));
+  const t = (u - uYokote) / (1.0 - uYokote); // 0 -> 1 inside kissaki
+  return sakiRatio * Math.pow(Math.max(0.002, 1.0 - Math.pow(t, 1.88) * 0.996), 0.56);
 }
 
 /**
- * Longitudinal spine thickness ratio t(u) where u in [0, 1]
+ * Longitudinal spine thickness ratio t(u) where u in [0, 1].
+ * Tapers smoothly from moto-kasane (7.0mm) to saki-kasane (5.0mm) at yokote, then into kissaki tip.
  */
-export function bladeThicknessRatio(u) {
-  if (u <= 0.86) {
-    return 1.0 - 0.30 * (u / 0.86);
+export function bladeThicknessRatio(u, params = DEFAULT_PARAMS) {
+  const moto = params?.thicknessMm ?? 7.0;
+  const saki = Math.min(moto * 0.98, Math.max(moto * 0.35, params?.sakiThicknessMm ?? 5.0));
+  const sakiRatio = saki / moto;
+  const uYokote = 0.90;
+
+  if (u <= uYokote) {
+    return 1.0 - (1.0 - sakiRatio) * Math.pow(u / uYokote, 0.90);
   }
-  const t = (u - 0.86) / 0.14;
-  return 0.70 * (1.0 - 0.72 * Math.pow(t, 1.3));
+  const t = (u - uYokote) / (1.0 - uYokote);
+  return sakiRatio * (1.0 - 0.74 * Math.pow(t, 1.28));
+}
+
+/**
+ * Tachi koshi-zori (腰反り) longitudinal curvature weight: deeper curve in lower blade, gentler near kissaki.
+ * Mean value over u in [0, 1] is exactly 1.0.
+ */
+export function tachiKoshiZoriWeight(u) {
+  return 1.42 - 0.84 * u;
 }
 
 /**
@@ -726,9 +751,9 @@ export class BladeSimulation {
 
     for (let ix = 0; ix < this.NX; ix++) {
       const u = ix / (this.NX - 1);
-      const tRatio = bladeThicknessRatio(u);
+      const tRatio = bladeThicknessRatio(u, p);
       const localMaxT = (p.thicknessMm * 1e-3) * tRatio;
-      this.kappa[ix] = this.initialKappa;
+      this.kappa[ix] = this.initialKappa * tachiKoshiZoriWeight(u);
 
       for (let iy = 0; iy < this.NY; iy++) {
         const v = iy / (this.NY - 1);
@@ -780,7 +805,7 @@ export class BladeSimulation {
     this.csHalfH = new Float32Array(this.CS_NY);
 
     const uSlice = this.sliceIndex / (this.NX - 1);
-    const sliceMaxT = (p.thicknessMm * 1e-3) * bladeThicknessRatio(uSlice);
+    const sliceMaxT = (p.thicknessMm * 1e-3) * bladeThicknessRatio(uSlice, p);
 
     for (let iy = 0; iy < this.CS_NY; iy++) {
       const v = iy / (this.CS_NY - 1);
@@ -866,7 +891,7 @@ export class BladeSimulation {
 
     for (let ix = 0; ix < NX; ix++) {
       const u = ix / (NX - 1);
-      const localW = W0 * bladeWidthRatio(u);
+      const localW = W0 * bladeWidthRatio(u, p);
       const dy = Math.max(0.0005, localW / (NY - 1));
 
       for (let iy = 0; iy < NY; iy++) {
@@ -1020,7 +1045,7 @@ export class BladeSimulation {
     const NZ = this.CS_NZ;
     const rho = 7850;
     const uSlice = this.sliceIndex / (this.NX - 1);
-    const localW = (p.widthMm * 1e-3) * bladeWidthRatio(uSlice);
+    const localW = (p.widthMm * 1e-3) * bladeWidthRatio(uSlice, p);
     const dy = localW / (NY - 1);
 
     const Tnew = new Float32Array(NY * NZ);
@@ -1164,7 +1189,7 @@ export class BladeSimulation {
 
     for (let ix = 0; ix < NX; ix++) {
       const u = ix / (NX - 1);
-      const localW = W0 * bladeWidthRatio(u);
+      const localW = W0 * bladeWidthRatio(u, p);
       const dy = localW / (NY - 1);
 
       let sumEA = 0, sumEAy = 0, sumEAy2 = 0;
@@ -1205,7 +1230,7 @@ export class BladeSimulation {
       const slope = (sumEA * sumEAyeps - sumEAy * sumEAeps) / det;
       const dKappa = -slope;
 
-      this.kappa[ix] = this.initialKappa + dKappa;
+      this.kappa[ix] = this.initialKappa * tachiKoshiZoriWeight(u) + dKappa;
       const weight = Math.sin(u * Math.PI);
       kappaSum += dKappa * weight;
       kappaWeightSum += weight;

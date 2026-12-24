@@ -345,7 +345,9 @@ export function initApp() {
     setVal('param-tsukurikomi', p.tsukurikomi);
     setVal('param-length', p.lengthCm, 'val-length', (v) => `${v} cm`);
     setVal('param-width', p.widthMm, 'val-width', (v) => `${v} mm`);
+    setVal('param-saki-width', p.sakiWidthMm, 'val-saki-width', (v) => `${v} mm`);
     setVal('param-thickness', p.thicknessMm, 'val-thickness', (v) => `${Number(v).toFixed(1)} mm`);
+    setVal('param-saki-thickness', p.sakiThicknessMm, 'val-saki-thickness', (v) => `${Number(v).toFixed(1)} mm`);
     setVal('param-init-sori', p.initialSoriMm, 'val-init-sori', (v) => `${Number(v).toFixed(1)} mm`);
 
     setVal('param-structure', p.structure);
@@ -408,7 +410,9 @@ export function initApp() {
   bindSelect('param-tsukurikomi', 'tsukurikomi');
   bindRange('param-length', 'lengthCm', 'val-length', (v) => `${v} cm`, false);
   bindRange('param-width', 'widthMm', 'val-width', (v) => `${v} mm`, false);
+  bindRange('param-saki-width', 'sakiWidthMm', 'val-saki-width', (v) => `${v} mm`, false);
   bindRange('param-thickness', 'thicknessMm', 'val-thickness', (v) => `${v.toFixed(1)} mm`, true);
+  bindRange('param-saki-thickness', 'sakiThicknessMm', 'val-saki-thickness', (v) => `${v.toFixed(1)} mm`, true);
   bindRange('param-init-sori', 'initialSoriMm', 'val-init-sori', (v) => `${v.toFixed(1)} mm`, true);
 
   bindSelect('param-structure', 'structure');
