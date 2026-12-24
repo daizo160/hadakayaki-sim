@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>日本刀 裸焼きシミュレータ | Hadakayaki 3D Thermo-Metallurgical Simulator</title>
+  <title>日本刀 裸焼きシミュレータ | Hadakayaki Thermo-Metallurgical 2D Simulator</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c0f14'/%3E%3Cpath d='M5 23 C12 21 21 15 27 7 L25 11 C20 17 12 22 6 25 Z' fill='%23f59e0b'/%3E%3C/svg%3E" />
-  <meta name="description" content="日本刀の裸焼き（土置きなし焼入れ）におけるライデンフロスト沸騰伝熱、CCT相変態、硬度HRC、逆反り→正反り変形、刃切れリスクを3Dリアルタイム可視化する物理・冶金シミュレータ。" />
+  <meta name="description" content="日本刀の裸焼き（土置きなし焼入れ）におけるライデンフロスト沸騰伝熱、CCT相変態、硬度HRC、逆反り→正反り変形、刃切れリスクを2D刀身ビューでリアルタイム可視化する物理・冶金シミュレータ。" />
   <link rel="stylesheet" href="./src/styles.css" />
 </head>
 <body>
@@ -16,7 +16,7 @@
       <div>
         <div class="title-row">
           <h1 class="app-title">日本刀 裸焼きシミュレータ</h1>
-          <span class="badge-mono">3D伝熱・CCT相変態・反り力学</span>
+          <span class="badge-mono">2D伝熱・CCT相変態・反り力学</span>
         </div>
         <p id="preset-desc" class="preset-desc"></p>
       </div>
@@ -36,7 +36,7 @@
       <!-- Left / Center Stage -->
       <div class="stage-col">
 
-        <!-- 3D Interactive Forge Viewport Card -->
+        <!-- 2D Interactive Forge Viewport Card -->
         <section class="card overflow-hidden">
           <div class="viewport-bar">
             <div class="pill-group">
@@ -49,16 +49,15 @@
             </div>
             <div class="pill-group">
               <button data-cam="full" class="pill-btn sm">全体</button>
-              <button data-cam="edge" class="pill-btn sm">刃先</button>
-              <button data-cam="kissaki" class="pill-btn sm">切先</button>
-              <button data-cam="profile" class="pill-btn sm">反り側面</button>
+              <button data-cam="edge" class="pill-btn sm">刃先拡大</button>
+              <button data-cam="kissaki" class="pill-btn sm">切先拡大</button>
+              <button data-cam="profile" class="pill-btn sm">反り表示</button>
             </div>
           </div>
 
-          <div class="viewport-3d">
-            <canvas id="canvas-3d"></canvas>
-            <canvas id="canvas-3d-hud" class="hud-canvas"></canvas>
-            <div class="viewport-hint">ドラッグで3D回転 · スクロールで拡大縮小</div>
+          <div class="viewport-2d">
+            <canvas id="canvas-2d" class="stage-canvas"></canvas>
+            <div class="viewport-hint">ドラッグで移動 · スクロールで拡大縮小</div>
           </div>
 
           <div class="playback-bar">

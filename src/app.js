@@ -17,7 +17,7 @@ import {
   blackbodyColor,
   getCriticalTemps,
 } from './physics.js';
-import { SwordRenderer3D } from './renderer3d.js';
+import { SwordRenderer2D } from './renderer2d.js';
 import {
   drawCrossSection,
   drawHamonStrip,
@@ -47,8 +47,8 @@ export function initApp() {
   // DOM helpers
   const $ = (id) => document.getElementById(id);
 
-  // Initialize 3D Renderer
-  const renderer = new SwordRenderer3D($('canvas-3d'), $('canvas-3d-hud'));
+  // Initialize 2D Side-Elevation Renderer
+  const renderer = new SwordRenderer2D($('canvas-2d'));
 
   function rebuildSimulations(autoPlay = true) {
     state.sim = new BladeSimulation(state.params);
