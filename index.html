@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>日本刀 裸焼きシミュレータ | Hadakayaki 3D Thermo-Metallurgical Simulator</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c0f14'/%3E%3Cpath d='M5 23 C12 21 21 15 27 7 L25 11 C20 17 12 22 6 25 Z' fill='%23f59e0b'/%3E%3C/svg%3E" />
+  <meta name="description" content="日本刀の裸焼き（土置きなし焼入れ）におけるライデンフロスト沸騰伝熱、CCT相変態、硬度HRC、逆反り→正反り変形、刃切れリスクを3Dリアルタイム可視化する物理・冶金シミュレータ。" />
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- Header & Preset Controls -->
+    <header class="card app-header">
+      <div>
+        <div class="title-row">
+          <h1 class="app-title">日本刀 裸焼きシミュレータ</h1>
+          <span class="badge-mono">3D伝熱・CCT相変態・反り力学</span>
+        </div>
+        <p id="preset-desc" class="preset-desc"></p>
+      </div>
+
+      <div class="header-controls">
+        <select id="preset-select" aria-label="シミュレーションプリセット" class="ctrl-select"></select>
+        <label class="toggle-chip">
+          <input id="toggle-compare" type="checkbox" />
+          <span>土置き同時比較</span>
+        </label>
+      </div>
+    </header>
+
+    <!-- Main 2-Column Workspace -->
+    <main class="main-grid">
+
+      <!-- Left / Center Stage -->
+      <div class="stage-col">
+
+        <!-- 3D Interactive Forge Viewport Card -->
+        <section class="card overflow-hidden">
+          <div class="viewport-bar">
+            <div class="pill-group">
+              <button data-view-mode="0" class="pill-btn active-pill">実写 / 火色</button>
+              <button data-view-mode="1" class="pill-btn">温度分布</button>
+              <button data-view-mode="2" class="pill-btn">金属組織</button>
+              <button data-view-mode="3" class="pill-btn">硬度 HRC</button>
+              <button data-view-mode="4" class="pill-btn">残留応力</button>
+              <button data-view-mode="5" class="pill-btn">沸騰状態</button>
+            </div>
+            <div class="pill-group">
+              <button data-cam="full" class="pill-btn sm">全体</button>
+              <button data-cam="edge" class="pill-btn sm">刃先</button>
+              <button data-cam="kissaki" class="pill-btn sm">切先</button>
+              <button data-cam="profile" class="pill-btn sm">反り側面</button>
+            </div>
+          </div>
+
+          <div class="viewport-3d">
+            <canvas id="canvas-3d"></canvas>
+            <canvas id="canvas-3d-hud" class="hud-canvas"></canvas>
+            <div class="viewport-hint">ドラッグで3D回転 · スクロールで拡大縮小</div>
+          </div>
+
+          <div class="playback-bar">
+            <div class="playback-row">
+              <button id="btn-play" class="btn-primary">一時停止</button>
+              <button id="btn-reset" class="btn-secondary">リセット</button>
+              <button id="btn-instant" class="btn-secondary">20秒完了</button>
+              <select id="speed-select" aria-label="再生速度" class="ctrl-select mono">
+                <option value="0.25">0.25x</option>
+                <option value="0.5">0.5x</option>
+                <option value="1" selected>1.0x</option>
+                <option value="2">2.0x</option>
+                <option value="5">5.0x</option>
+              </select>
+
+              <div class="scrubber-wrap">
+                <span class="text-muted nowrap" style="font-size:12px;">時間軸</span>
+                <input id="timeline-scrubber" type="range" min="0" max="1" value="0" class="w-full" />
+                <span id="kpi-time" class="time-readout">0.00 s</span>
+              </div>
+            </div>
+
+            <div class="sliders-row">
+              <label class="inline-slider">
+                <span class="text-muted nowrap">研ぎ上がり仕上げ</span>
+                <input id="polish-slider" type="range" min="0" max="100" value="0" />
+                <span id="polish-val" class="pct-readout">0%</span>
+              </label>
+              <label class="inline-slider">
+                <span class="text-muted nowrap">断面解析位置</span>
+                <input id="slice-slider" type="range" min="12" max="88" value="45" />
+                <span id="slice-val" class="pct-readout">45%</span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- Live Telemetry Strip -->
+        <section class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">刃先 / 棟 温度</div>
+            <div id="kpi-temp" class="kpi-val">—</div>
+            <div class="kpi-sub">断面位置の現在温度</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">反り変化 ΔSori</div>
+            <div id="kpi-sori" class="kpi-val">0.0 mm</div>
+            <div id="kpi-sori-sub" class="kpi-sub">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">刃先硬度</div>
+            <div id="kpi-hrc" class="kpi-val">—</div>
+            <div id="kpi-hrc-sub" class="kpi-sub">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">刃切れリスク</div>
+            <div id="kpi-hagire" class="kpi-val">0%</div>
+            <div id="kpi-hagire-sub" class="kpi-sub">—</div>
+          </div>
+          <div class="kpi-card span-2-mobile">
+            <div class="kpi-label">刃先沸騰状態</div>
+            <div id="kpi-boiling" class="kpi-val sans">—</div>
+            <div id="kpi-boiling-sub" class="kpi-sub">—</div>
+          </div>
+        </section>
+
+        <!-- Scientific Analysis Multi-Tab Panel -->
+        <section class="card overflow-hidden">
+          <div class="tab-bar">
+            <button data-tab="section" class="tab-btn active-tab">断面・刃文マップ</button>
+            <button data-tab="cct" class="tab-btn">CCT曲線・冷却軌跡</button>
+            <button data-tab="boiling" class="tab-btn">沸騰曲線（熱伝達）</button>
+            <button data-tab="sori" class="tab-btn">反り・刃切れ履歴</button>
+            <button data-tab="summary" class="tab-btn">鑑定・比較表 / CSV</button>
+          </div>
+
+          <div class="tab-body">
+            <!-- Tab 1 -->
+            <div data-tab-panel="section" class="section-grid">
+              <div class="chart-col">
+                <div class="pill-group">
+                  <button data-cs-field="phase" class="pill-btn sm active-pill">組織</button>
+                  <button data-cs-field="temp" class="pill-btn sm">温度</button>
+                  <button data-cs-field="hrc" class="pill-btn sm">硬度</button>
+                  <button data-cs-field="carbon" class="pill-btn sm">炭素構造</button>
+                </div>
+                <canvas id="canvas-section" class="chart-canvas"></canvas>
+              </div>
+              <div class="chart-col">
+                <div class="text-muted" style="font-size:12px;">
+                  長手方向 研ぎ上がり刃文・匂口・映り予測（黄点線 = 断面位置）
+                </div>
+                <canvas id="canvas-hamon" class="chart-canvas"></canvas>
+              </div>
+            </div>
+
+            <!-- Tab 2 -->
+            <div data-tab-panel="cct" class="hidden">
+              <canvas id="canvas-cct" class="chart-canvas tall"></canvas>
+            </div>
+
+            <!-- Tab 3 -->
+            <div data-tab-panel="boiling" class="hidden">
+              <canvas id="canvas-boiling" class="chart-canvas tall"></canvas>
+            </div>
+
+            <!-- Tab 4 -->
+            <div data-tab-panel="sori" class="hidden">
+              <canvas id="canvas-sori" class="chart-canvas tall"></canvas>
+            </div>
+
+            <!-- Tab 5 -->
+            <div data-tab-panel="summary" class="hidden">
+              <div id="summary-content"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Parameter Controls Sidebar -->
+      <aside class="card overflow-hidden">
+        <div class="tab-bar equal">
+          <button data-ptab="quench" class="tab-btn active-tab">加熱・冷却</button>
+          <button data-ptab="surface" class="tab-btn">表面・土置き</button>
+          <button data-ptab="geometry" class="tab-btn">刀身形状</button>
+          <button data-ptab="steel" class="tab-btn">鋼材・構造</button>
+        </div>
+
+        <div class="param-body">
+
+          <!-- Param Tab 1: Quench & Thermal -->
+          <div data-ptab-panel="quench" class="param-group">
+            <div class="field">
+              <div class="field-head">
+                <label for="param-quench-temp" class="field-label">焼入れ温度（炉温）</label>
+                <span id="val-quench-temp" class="field-val">815°C</span>
+              </div>
+              <input id="param-quench-temp" type="range" min="720" max="920" step="5" value="815" class="w-full" />
+              <div class="fire-row">
+                <span id="fire-swatch" class="fire-swatch"></span>
+                <span id="fire-color-name" class="field-help">柿色・明赤橙（標準適温）</span>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <label for="param-edge-bias" class="field-label">刃先強加熱バイアス</label>
+                <span id="val-edge-bias" class="field-val">+25°C</span>
+              </div>
+              <input id="param-edge-bias" type="range" min="0" max="80" step="5" value="25" class="w-full" />
+              <p class="field-help">火床での刃先重点加熱（裸焼きの刃文制御に重要）</p>
+            </div>
+
+            <div class="field">
+              <label for="param-medium" class="field-label">冷却媒体（焼入剤）</label>
+              <select id="param-medium" class="ctrl-select w-full"></select>
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <label for="param-bath-temp" class="field-label">水温・油温（湯加減）</label>
+                <span id="val-bath-temp" class="field-val">25°C</span>
+              </div>
+              <input id="param-bath-temp" type="range" min="5" max="65" step="1" value="25" class="w-full" />
+              <p class="field-help">水温が高いほどライデンフロスト蒸気膜が長引き穏やかに冷える</p>
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <label for="param-agitation" class="field-label">水流・攪拌強度</label>
+                <span id="val-agitation" class="field-val">25%</span>
+              </div>
+              <input id="param-agitation" type="range" min="0" max="1" step="0.05" value="0.25" class="w-full" />
+            </div>
+
+            <div class="two-col">
+              <div class="field">
+                <label for="param-entry-mode" class="field-label">投入姿勢</label>
+                <select id="param-entry-mode" class="ctrl-select w-full"></select>
+              </div>
+              <div class="field">
+                <div class="field-head">
+                  <label for="param-entry-speed" class="field-label">投入速度</label>
+                  <span id="val-entry-speed" class="mono">0.75 m/s</span>
+                </div>
+                <input id="param-entry-speed" type="range" min="0.2" max="1.5" step="0.05" value="0.75" class="w-full" style="margin-top:6px;" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Param Tab 2: Surface & Clay -->
+          <div data-ptab-panel="surface" class="param-group hidden">
+            <div class="field">
+              <label for="param-surface" class="field-label">裸焼き表面状態（蒸気膜安定性）</label>
+              <select id="param-surface" class="ctrl-select w-full"></select>
+              <p class="field-help">黒皮酸化膜や極薄泥水は蒸気膜を破壊し急冷開始温度を引き上げます</p>
+            </div>
+
+            <div class="divider-top">
+              <label style="display:flex; align-items:center; gap:8px; font-weight:500; cursor:pointer;">
+                <input id="param-use-clay" type="checkbox" />
+                <span>単体モードで焼刃土（土置き）を適用する</span>
+              </label>
+            </div>
+
+            <div id="clay-controls-box" class="clay-box">
+              <div class="field-help" style="font-weight:600;">土置き条件（比較モード / 土置き時）</div>
+              <div class="field">
+                <label for="param-hamon" class="field-label">土置き刃文パターン</label>
+                <select id="param-hamon" class="ctrl-select w-full"></select>
+              </div>
+              <div class="field">
+                <div class="field-head">
+                  <label for="param-clay-spine" class="field-label">棟側 焼刃土厚</label>
+                  <span id="val-clay-spine" class="mono">2.2 mm</span>
+                </div>
+                <input id="param-clay-spine" type="range" min="0.8" max="3.5" step="0.1" value="2.2" class="w-full" />
+              </div>
+              <div class="field">
+                <div class="field-head">
+                  <label for="param-clay-edge" class="field-label">刃先 化粧土厚</label>
+                  <span id="val-clay-edge" class="mono">0.22 mm</span>
+                </div>
+                <input id="param-clay-edge" type="range" min="0.08" max="0.60" step="0.02" value="0.22" class="w-full" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Param Tab 3: Blade Geometry -->
+          <div data-ptab-panel="geometry" class="param-group hidden">
+            <div class="field">
+              <label for="param-tsukurikomi" class="field-label">造込み（断面形状）</label>
+              <select id="param-tsukurikomi" class="ctrl-select w-full"></select>
+              <p class="field-help">裸焼きでは断面肉厚の変化率がそのまま刃文幅と反りに直結します</p>
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <label for="param-length" class="field-label">刃長（長さ）</label>
+                <span id="val-length" class="field-val">70 cm</span>
+              </div>
+              <input id="param-length" type="range" min="30" max="85" step="2" value="70" class="w-full" />
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <label for="param-width" class="field-label">元幅（身幅）</label>
+                <span id="val-width" class="field-val">31 mm</span>
+              </div>
+              <input id="param-width" type="range" min="24" max="36" step="1" value="31" class="w-full" />
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <label for="param-thickness" class="field-label">元重ね（棟の厚み）</label>
+                <span id="val-thickness" class="field-val">7.2 mm</span>
+              </div>
+              <input id="param-thickness" type="range" min="5.0" max="9.5" step="0.2" value="7.2" class="w-full" />
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <label for="param-init-sori" class="field-label">焼入れ前反り（火造り反り）</label>
+                <span id="val-init-sori" class="field-val">6.0 mm</span>
+              </div>
+              <input id="param-init-sori" type="range" min="0" max="15" step="0.5" value="6.0" class="w-full" />
+            </div>
+          </div>
+
+          <!-- Param Tab 4: Steel & Lamination -->
+          <div data-ptab-panel="steel" class="param-group hidden">
+            <div class="field">
+              <label for="param-structure" class="field-label">鍛え構造（複合鋼構造）</label>
+              <select id="param-structure" class="ctrl-select w-full"></select>
+              <p class="field-help">軟鉄の心鉄を包む甲伏せ・本三枚は丸鍛えより刃切れ耐性が高くなります</p>
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <label for="param-c-edge" class="field-label">皮鉄 / 刃金 炭素量</label>
+                <span id="val-c-edge" class="field-val">0.74%</span>
+              </div>
+              <input id="param-c-edge" type="range" min="0.50" max="1.00" step="0.02" value="0.74" class="w-full" />
+            </div>
+
+            <div id="core-carbon-row" class="field">
+              <div class="field-head">
+                <label for="param-c-core" class="field-label">心鉄 炭素量</label>
+                <span id="val-c-core" class="field-val">0.25%</span>
+              </div>
+              <input id="param-c-core" type="range" min="0.15" max="0.45" step="0.02" value="0.25" class="w-full" />
+            </div>
+
+            <div class="field">
+              <label for="param-hardenability" class="field-label">鋼材純度・焼入性（CCT位置）</label>
+              <select id="param-hardenability" class="ctrl-select w-full"></select>
+              <p class="field-help">高純度玉鋼はMnが少なく浅焼入性のため、裸焼きでも刃と地に明確な差が生まれます</p>
+            </div>
+          </div>
+
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module">
+    import { initApp } from './src/app.js';
+    initApp();
+  </script>
+</body>
+</html>
